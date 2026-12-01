@@ -1,75 +1,99 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { cachedResult } from '../lib/cache'
 import Logo from '../components/Logo'
 
 const PAGE_SIZE = 50
 
-// Explicitly list columns  face_photo_data is EXCLUDED here for speed
+// Face photo and descriptor are deliberately NOT listed: they load only when a voter is opened.
 const LIST_COLUMNS = 'id, first_name, middle_name, last_name, id_number, id_type, gender, dob, county, constituency, ward, polling_station, polling_center, phone, created_at, verified_at'
 
-async function fetchAllRows(table, columns, orderBy = 'created_at') {
-  const PAGE = 1000
-  // Parallel batches  5 pages at a time
-  const PARALLEL = 5
-  let round = 0
-  let all = []
-
-  while (round < 50) {  // hard cap 50 rounds  5  1000 = 250k rows
-    const promises = []
-    for (let k = 0; k < PARALLEL; k++) {
-      const from = (round * PARALLEL + k) * PAGE
-      promises.push(
-        supabase.from(table).select(columns)
-          .order(orderBy, { ascending: false })
-          .range(from, from + PAGE - 1)
-      )
-    }
-    const results = await Promise.all(promises)
-    let got = 0
-    for (const res of results) {
-      if (res.error || !res.data) continue
-      all = all.concat(res.data)
-      got += res.data.length
-    }
-    if (got < PARALLEL * PAGE) break  // last round had short pages
-    round++
-  }
-  return all
-}
+// Keep only letters/digits/'/- and require 3+ characters so the trigram indexes can be used.
+const nameWords = s => s.trim().split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}'-]/gu, '')).filter(w => w.length >= 3)
 
 export default function AdminVoters() {
   const navigate = useNavigate()
-  const [voters, setVoters] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  const [search, setSearch] = useState('')
+  const [input, setInput] = useState('')
+  const [term, setTerm] = useState('')
   const [county, setCounty] = useState('')
+  const [constituency, setConstituency] = useState('')
+  const [ward, setWard] = useState('')
   const [gender, setGender] = useState('')
   const [status, setStatus] = useState('')
-  const [sortKey, setSortKey] = useState('created_at')
-  const [sortDir, setSortDir] = useState('desc')
   const [page, setPage] = useState(0)
+
+  const [geo, setGeo] = useState([])
+  const [rows, setRows] = useState([])
+  const [hasMore, setHasMore] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [matchCount, setMatchCount] = useState(null)
+  const [counting, setCounting] = useState(false)
+
   const [selected, setSelected] = useState(null)
   const [selectedFull, setSelectedFull] = useState(null)
   const [loadingFull, setLoadingFull] = useState(false)
   const [selectedLogs, setSelectedLogs] = useState([])
 
+  // wait for the user to stop typing before querying
   useEffect(() => {
-    (async () => {
-      setLoading(true); setError('')
-      try {
-        const list = await fetchAllRows('voters', LIST_COLUMNS, 'created_at')
-        setVoters(list)
-      } catch (e) {
-        setError(e.message || 'Failed to load voters')
-      }
+    const t = setTimeout(() => { setTerm(input.trim()); setPage(0) }, 400)
+    return () => clearTimeout(t)
+  }, [input])
+
+  // county / constituency / ward lists come from one small cached call, not from the voters table
+  useEffect(() => {
+    cachedResult('geo', () => supabase.rpc('get_voter_geo'), { ttl: 60 * 60 * 1000 })
+      .then(r => setGeo(r.data || []))
+  }, [])
+  const counties = useMemo(() => [...new Set(geo.map(g => g.c))], [geo])
+  const constituencies = useMemo(() => [...new Set(geo.filter(g => g.c === county).map(g => g.k))], [geo, county])
+  const wards = useMemo(() => [...new Set(geo.filter(g => g.c === county && g.k === constituency).map(g => g.w))], [geo, county, constituency])
+
+  const applyFilters = useCallback(qb => {
+    if (county) qb = qb.eq('county', county)
+    if (constituency) qb = qb.eq('constituency', constituency)
+    if (ward) qb = qb.eq('ward', ward)
+    if (gender) qb = qb.eq('gender', gender)
+    if (status === 'verified') qb = qb.not('verified_at', 'is', null)
+    if (status === 'unverified') qb = qb.is('verified_at', null)
+    if (/\d/.test(term) && /^[A-Za-z0-9]{3,}$/.test(term)) {
+      qb = qb.ilike('id_number', '%' + term + '%')
+    } else {
+      for (const w of nameWords(term)) qb = qb.or('first_name.ilike.*' + w + '*,last_name.ilike.*' + w + '*')
+    }
+    return qb
+  }, [county, constituency, ward, gender, status, term])
+
+  // one page at a time; we ask for one extra row to know whether a next page exists
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setLoading(true); setError(''); setMatchCount(null)
+      const { data, error: err } = await applyFilters(supabase.from('voters').select(LIST_COLUMNS))
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
+      if (cancelled) return
+      if (err) setError(err.message)
+      else { setHasMore(data.length > PAGE_SIZE); setRows(data.slice(0, PAGE_SIZE)) }
       setLoading(false)
     })()
-  }, [])
+    return () => { cancelled = true }
+  }, [applyFilters, page])
 
-  // When a row is clicked, fetch its full record + verification history
+  async function countMatches() {
+    setCounting(true)
+    const { count, error: err } = await applyFilters(
+      supabase.from('voters').select('id', { count: 'estimated', head: true })
+    )
+    setCounting(false)
+    if (err) setError(err.message)
+    else setMatchCount(count)
+  }
+
+  // full record + history load only when a row is opened
   useEffect(() => {
     if (!selected) { setSelectedFull(null); setSelectedLogs([]); return }
     setLoadingFull(true)
@@ -87,78 +111,25 @@ export default function AdminVoters() {
     })()
   }, [selected])
 
-  const counties = useMemo(
-    () => Array.from(new Set(voters.map(v => v.county).filter(Boolean))).sort(),
-    [voters]
-  )
-
-  const filtered = useMemo(() => {
-    let list = [...voters]
-    const q = search.trim().toLowerCase()
-    if (q) {
-      list = list.filter(v => {
-        const full = (v.first_name + ' ' + (v.middle_name || '') + ' ' + v.last_name).toLowerCase()
-        return full.includes(q)
-          || v.id_number?.toLowerCase().includes(q)
-          || v.county?.toLowerCase().includes(q)
-          || v.constituency?.toLowerCase().includes(q)
-          || v.ward?.toLowerCase().includes(q)
-          || v.polling_station?.toLowerCase().includes(q)
-      })
-    }
-    if (county) list = list.filter(v => v.county === county)
-    if (gender) list = list.filter(v => v.gender === gender)
-    if (status === 'verified')   list = list.filter(v => v.verified_at)
-    if (status === 'unverified') list = list.filter(v => !v.verified_at)
-
-    list.sort((a, b) => {
-      let av, bv
-      if (sortKey === 'full_name') {
-        av = ((a.first_name || '') + ' ' + (a.last_name || '')).toLowerCase()
-        bv = ((b.first_name || '') + ' ' + (b.last_name || '')).toLowerCase()
-      } else if (sortKey === 'created_at' || sortKey === 'verified_at' || sortKey === 'dob') {
-        av = a[sortKey] ? new Date(a[sortKey]).getTime() : 0
-        bv = b[sortKey] ? new Date(b[sortKey]).getTime() : 0
-      } else {
-        av = a[sortKey] ?? ''
-        bv = b[sortKey] ?? ''
-      }
-      const cmp = av < bv ? -1 : av > bv ? 1 : 0
-      return sortDir === 'asc' ? cmp : -cmp
-    })
-    return list
-  }, [voters, search, county, gender, status, sortKey, sortDir])
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages - 1)
-  const pageRows = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
-
-  function toggleSort(key) {
-    if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortKey(key); setSortDir('asc') }
-    setPage(0)
-  }
-
   function resetFilters() {
-    setSearch(''); setCounty(''); setGender(''); setStatus(''); setPage(0)
+    setInput(''); setTerm(''); setCounty(''); setConstituency(''); setWard('')
+    setGender(''); setStatus(''); setPage(0)
   }
 
-  function exportCsv() {
-    const headers = ['first_name','middle_name','last_name','id_type','id_number','gender','dob','phone','county','constituency','ward','polling_station','polling_center','created_at','verified_at']
-    const rows = [headers.join(',')].concat(filtered.map(v =>
-      headers.map(h => {
-        const val = v[h] == null ? '' : String(v[h])
-        return '"' + val.replace(/"/g, '""') + '"'
-      }).join(',')
+  function exportPage() {
+    const headers = ['first_name', 'middle_name', 'last_name', 'id_type', 'id_number', 'gender', 'dob', 'phone', 'county', 'constituency', 'ward', 'polling_station', 'polling_center', 'created_at', 'verified_at']
+    const lines = [headers.join(',')].concat(rows.map(v =>
+      headers.map(h => '"' + (v[h] == null ? '' : String(v[h])).replace(/"/g, '""') + '"').join(',')
     ))
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = 'voters-' + new Date().toISOString().slice(0, 10) + '.csv'
+    a.download = 'voters-page-' + (page + 1) + '-' + new Date().toISOString().slice(0, 10) + '.csv'
     a.click()
     URL.revokeObjectURL(url)
   }
+
+  const f = selectedFull || selected
 
   return (
     <div className="admin">
@@ -174,23 +145,38 @@ export default function AdminVoters() {
           <div>
             <h1>All Voters</h1>
             <p className="muted">
-              {loading ? 'Loading...' : `${filtered.length.toLocaleString()} record${filtered.length === 1 ? '' : 's'} matching filters`}
+              {loading ? 'Loading...' : 'Page ' + (page + 1) + ', newest first.'}{' '}
+              {matchCount !== null
+                ? 'About ' + matchCount.toLocaleString() + ' match.'
+                : <button className="btn-link" onClick={countMatches} disabled={counting}>{counting ? 'Counting...' : 'Count matches'}</button>}
             </p>
+            {input.trim().length > 0 && input.trim().length < 3 && (
+              <p className="muted">Type at least 3 characters to search.</p>
+            )}
           </div>
           <div className="admin-actions">
-            <button className="btn-ghost" onClick={exportCsv} disabled={loading}>Export CSV</button>
+            <button className="btn-ghost" onClick={exportPage} disabled={loading || rows.length === 0}>Export this page</button>
             <button className="btn-primary" onClick={() => navigate('/admin/upload-voters')}>Upload CSV</button>
           </div>
         </div>
 
         <section className="voters-filters">
           <input type="search" className="search-input"
-            placeholder="Search name, ID, county, ward, or station"
-            value={search} onChange={e => { setSearch(e.target.value); setPage(0) }} />
-          <select value={county} onChange={e => { setCounty(e.target.value); setPage(0) }}>
+            placeholder="Search by name or ID number (3+ characters)"
+            value={input} onChange={e => setInput(e.target.value)} />
+          <select value={county} onChange={e => { setCounty(e.target.value); setConstituency(''); setWard(''); setPage(0) }}>
             <option value="">All counties</option>
             {counties.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
+          <select value={constituency} disabled={!county} onChange={e => { setConstituency(e.target.value); setWard(''); setPage(0) }}>
+            <option value="">All constituencies</option>
+            {constituencies.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={ward} disabled={!constituency} onChange={e => { setWard(e.target.value); setPage(0) }}>
+            <option value="">All wards</option>
+            {wards.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <button className="btn-ghost" onClick={resetFilters}>Reset</button>
           <select value={gender} onChange={e => { setGender(e.target.value); setPage(0) }}>
             <option value="">Any gender</option>
             <option value="male">Male</option>
@@ -202,45 +188,32 @@ export default function AdminVoters() {
             <option value="verified">Verified</option>
             <option value="unverified">Not verified</option>
           </select>
-          <button className="btn-ghost" onClick={resetFilters}>Reset</button>
         </section>
 
         {error && <div className="form-error">{error}</div>}
 
         {loading ? (
           <div className="skeleton-list">{[...Array(5)].map((_, i) => <div key={i} className="skeleton-row" />)}</div>
-        ) : filtered.length === 0 ? (
-          <div className="empty-state">
-            <p>No voters matching your filters.</p>
-          </div>
+        ) : rows.length === 0 ? (
+          <div className="empty-state"><p>No voters matching your filters.</p></div>
         ) : (
           <>
             <div className="table-wrap">
               <table className="officers-table">
                 <thead>
-                  <tr>
-                    <th onClick={() => toggleSort('full_name')} className={sortKey === 'full_name' ? 'sorted' : ''}>Name</th>
-                    <th onClick={() => toggleSort('id_number')} className={sortKey === 'id_number' ? 'sorted' : ''}>ID</th>
-                    <th>County / Ward</th>
-                    <th>Gender</th>
-                    <th onClick={() => toggleSort('created_at')} className={sortKey === 'created_at' ? 'sorted' : ''}>Registered</th>
-                    <th>Status</th>
-                    <th></th>
-                  </tr>
+                  <tr><th>Name</th><th>ID</th><th>County / Ward</th><th>Gender</th><th>Registered</th><th>Status</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {pageRows.map(v => (
+                  {rows.map(v => (
                     <tr key={v.id}>
                       <td data-label="Name">
                         <div className="voter-name-cell">
-                          <div className="voter-avatar voter-avatar-empty">
-                            {(v.first_name?.[0] || '') + (v.last_name?.[0] || '')}
-                          </div>
+                          <div className="voter-avatar voter-avatar-empty">{(v.first_name?.[0] || '') + (v.last_name?.[0] || '')}</div>
                           <span>{v.first_name} {v.last_name}</span>
                         </div>
                       </td>
                       <td data-label="ID">{v.id_number}</td>
-                      <td data-label="Location">{v.county}<span className="muted">  {v.ward}</span></td>
+                      <td data-label="Location">{v.county} <span className="muted">{v.ward}</span></td>
                       <td data-label="Gender" style={{ textTransform: 'capitalize' }}>{v.gender}</td>
                       <td data-label="Registered">{new Date(v.created_at).toLocaleDateString()}</td>
                       <td data-label="Status">
@@ -256,9 +229,9 @@ export default function AdminVoters() {
             </div>
 
             <div className="voters-pager">
-              <button className="btn-ghost" disabled={safePage === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>Previous</button>
-              <span className="muted">Page {safePage + 1} of {totalPages}</span>
-              <button className="btn-ghost" disabled={safePage >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Next</button>
+              <button className="btn-ghost" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>Previous</button>
+              <span className="muted">Page {page + 1}</span>
+              <button className="btn-ghost" disabled={!hasMore} onClick={() => setPage(p => p + 1)}>Next</button>
             </div>
           </>
         )}
@@ -268,7 +241,7 @@ export default function AdminVoters() {
         <div className="voter-modal-backdrop" onClick={() => setSelected(null)}>
           <div className="voter-modal" onClick={e => e.stopPropagation()}>
             <header>
-              <h3>{selectedFull ? `${selectedFull.first_name} ${selectedFull.middle_name || ''} ${selectedFull.last_name}` : `${selected.first_name} ${selected.last_name}`}</h3>
+              <h3>{f.first_name} {f.middle_name || ''} {f.last_name}</h3>
               <button onClick={() => setSelected(null)} aria-label="Close">x</button>
             </header>
             <div className="voter-modal-body">
@@ -280,18 +253,18 @@ export default function AdminVoters() {
                     ? <img src={selectedFull.face_photo_data} alt="Face" className="voter-modal-photo" />
                     : <div className="voter-modal-photo voter-modal-photo-empty">No photo on file</div>}
                   <dl className="verify-details">
-                    <div><dt>ID Type</dt><dd>{selectedFull?.id_type || selected.id_type}</dd></div>
-                    <div><dt>ID Number</dt><dd>{selectedFull?.id_number || selected.id_number}</dd></div>
-                    <div><dt>Gender</dt><dd style={{ textTransform: 'capitalize' }}>{selectedFull?.gender || selected.gender}</dd></div>
-                    <div><dt>DOB</dt><dd>{selectedFull?.dob || selected.dob}</dd></div>
-                    <div><dt>Phone</dt><dd>{selectedFull?.phone || selected.phone || ''}</dd></div>
-                    <div><dt>County</dt><dd>{selectedFull?.county || selected.county}</dd></div>
-                    <div><dt>Constituency</dt><dd>{selectedFull?.constituency || selected.constituency}</dd></div>
-                    <div><dt>Ward</dt><dd>{selectedFull?.ward || selected.ward}</dd></div>
-                    <div><dt>Polling Center</dt><dd>{selectedFull?.polling_center || selected.polling_center || ''}</dd></div>
-                    <div><dt>Polling Station</dt><dd>{selectedFull?.polling_station || selected.polling_station}</dd></div>
-                    <div><dt>Registered</dt><dd>{new Date(selectedFull?.created_at || selected.created_at).toLocaleString()}</dd></div>
-                    <div><dt>Verified</dt><dd>{selectedFull?.verified_at || selected.verified_at ? new Date(selectedFull?.verified_at || selected.verified_at).toLocaleString() : 'Not yet'}</dd></div>
+                    <div><dt>ID Type</dt><dd>{f.id_type}</dd></div>
+                    <div><dt>ID Number</dt><dd>{f.id_number}</dd></div>
+                    <div><dt>Gender</dt><dd style={{ textTransform: 'capitalize' }}>{f.gender}</dd></div>
+                    <div><dt>DOB</dt><dd>{f.dob}</dd></div>
+                    <div><dt>Phone</dt><dd>{f.phone || ''}</dd></div>
+                    <div><dt>County</dt><dd>{f.county}</dd></div>
+                    <div><dt>Constituency</dt><dd>{f.constituency}</dd></div>
+                    <div><dt>Ward</dt><dd>{f.ward}</dd></div>
+                    <div><dt>Polling Center</dt><dd>{f.polling_center || ''}</dd></div>
+                    <div><dt>Polling Station</dt><dd>{f.polling_station}</dd></div>
+                    <div><dt>Registered</dt><dd>{new Date(f.created_at).toLocaleString()}</dd></div>
+                    <div><dt>Verified</dt><dd>{f.verified_at ? new Date(f.verified_at).toLocaleString() : 'Not yet'}</dd></div>
                   </dl>
 
                   <h4>Verification History</h4>
@@ -305,9 +278,7 @@ export default function AdminVoters() {
                             {l.success ? 'Passed' : 'Failed'}
                           </span>
                           <span className="muted">{l.method}</span>
-                          {typeof l.confidence === 'number' && (
-                            <span className="muted">{(l.confidence * 100).toFixed(0)}%</span>
-                          )}
+                          {typeof l.confidence === 'number' && <span className="muted">{(l.confidence * 100).toFixed(0)}%</span>}
                           <span className="muted">{new Date(l.created_at).toLocaleString()}</span>
                         </li>
                       ))}

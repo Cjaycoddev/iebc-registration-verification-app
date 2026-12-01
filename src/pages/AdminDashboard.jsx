@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
+import { cachedResult, clearCache } from '../lib/cache'
 
 const COLORS = ['#0f766e', '#dc2626', '#64748b']
 const CHART_H = 240
@@ -46,33 +47,38 @@ export default function AdminDashboard() {
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState({ key: 'created_at', dir: 'desc' })
   const [range, setRange] = useState('14d')
+  const [updatedAt, setUpdatedAt] = useState(null)
 
   const [areaRef, areaW] = useContainerWidth(700)
   const [pieRef,  pieW ] = useContainerWidth(360)
   const [barRef,  barW ] = useContainerWidth(700)
 
-  useEffect(() => {
-    (async () => {
+  async function load(force = false) {
+      setLoading(true)
+      setError('')
       const { data: { user } } = await supabase.auth.getUser()
       setEmail(user?.email ?? '')
 
       const [statsRes, officersRes] = await Promise.all([
-        supabase.rpc('get_dashboard_stats'),
+        cachedResult('dash:stats', () => supabase.rpc('get_dashboard_stats', { p_force: force }), { force }),
         // Officers: small table, no need to batch  but only needed columns
-        supabase.from('officers')
+        cachedResult('dash:officers', () => supabase.from('officers')
           .select('id, full_name, email, phone, status, created_at')
-          .order('created_at', { ascending: false }),
+          .order('created_at', { ascending: false }), { force }),
       ])
 
       if (statsRes.error) setError('Dashboard stats failed: ' + statsRes.error.message)
       else setStats(statsRes.data || EMPTY_STATS)
 
       setOfficers(officersRes.data ?? [])
+      setUpdatedAt(statsRes.cachedAt ?? Date.now())
       setLoading(false)
-    })()
-  }, [])
+  }
+
+  useEffect(() => { load() }, [])
 
   async function handleLogout() {
+    clearCache()
     await supabase.auth.signOut()
     navigate('/login', { replace: true })
   }
@@ -131,11 +137,14 @@ export default function AdminDashboard() {
         <div className="admin-title-row">
           <div>
             <h1>Superadmin Dashboard</h1>
-            <p className="muted">Live overview of registration &amp; verification</p>
+            <p className="muted">Overview of registration &amp; verification{updatedAt ? ', updated ' + new Date(updatedAt).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' }) : ''}</p>
           </div>
           <div className="admin-actions">
+            <button className="btn-ghost" onClick={() => load(true)} disabled={loading}>Refresh</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/voters')}>All Voters</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/upload-voters')}>Upload CSV</button>
+            <button className="btn-ghost" onClick={() => navigate('/admin/forms/upload')}>Upload 34A</button>
+            <button className="btn-ghost" onClick={() => navigate('/admin/results')}>Results</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/verify')}>Verify Voter</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/voter-registration')}>Register Voter</button>
             <button className="btn-primary" onClick={() => navigate('/admin/register-officer')}>+ Register Officer</button>
