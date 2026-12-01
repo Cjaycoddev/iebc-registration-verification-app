@@ -56,7 +56,7 @@ export default async function handler(req, res) {
       id: authUser.user.id,
       full_name,
       email,
-      role: 'officer',
+      role: 'registration_officer',
     })
     if (profErr) return res.status(400).json({ error: profErr.message })
 
