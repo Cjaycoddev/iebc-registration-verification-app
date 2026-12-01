@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Papa from 'papaparse'
+import * as XLSX from 'xlsx'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
 
@@ -24,7 +25,7 @@ const ALIASES = {
 const REQUIRED = ['first_name','last_name','gender','id_number','dob','county','constituency','ward']
 
 function normHeader(h) {
-  return String(h || '').trim().toLowerCase().replace(/[\s/\-]+/g, '_').replace(/[^a-z0-9_]/g, '')
+  return String(h || '').trim().toLowerCase().replace(/[\s/-]+/g, '_').replace(/[^a-z0-9_]/g, '')
 }
 
 function detectMapping(headers) {
@@ -65,7 +66,7 @@ function normaliseDate(val) {
   if (!s) return null
 
   // YYYY-MM-DD or YYYY/MM/DD
-  let m = s.match(/^(\d{4})[\-\/.](\d{1,2})[\-\/.](\d{1,2})/)
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
   if (m) {
     const y = parseInt(m[1]), mo = parseInt(m[2]), d = parseInt(m[3])
     if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
@@ -74,7 +75,7 @@ function normaliseDate(val) {
   }
 
   // DD/MM/YYYY or DD-MM-YYYY (Kenyan standard) or MM/DD/YYYY
-  m = s.match(/^(\d{1,2})[\-\/.](\d{1,2})[\-\/.](\d{4})/)
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/)
   if (m) {
     const a = parseInt(m[1]), b = parseInt(m[2]), y = parseInt(m[3])
     if (y < 1900 || y > 2100) return null
@@ -213,24 +214,54 @@ export default function AdminVoterUpload() {
     })()
   }, [])
 
-  function handleFile(e) {
+  async function handleFile(e) {
     const file = e.target.files?.[0]
     if (!file) return
     setFileName(file.name); setResult(null); setError(''); setRawRows([]); setHeaders([]); setMapping({})
 
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: 'greedy',
-      transformHeader: h => h.trim(),
-      complete: (res) => {
-        const hdrs = res.meta.fields || []
-        const parsed = res.data.filter(r => Object.values(r).some(v => v && String(v).trim()))
-        setHeaders(hdrs)
-        setRawRows(parsed)
-        setMapping(detectMapping(hdrs))
-      },
-      error: (err) => setError('CSV parse error: ' + err.message),
-    })
+    const name = file.name.toLowerCase()
+    const isXlsx = name.endsWith('.xlsx') || name.endsWith('.xls')
+
+    try {
+      let hdrs = []
+      let parsed = []
+
+      if (isXlsx) {
+        const buffer = await file.arrayBuffer()
+        const wb = XLSX.read(buffer, { type: 'array' })
+        const firstSheetName = wb.SheetNames[0]
+        if (!firstSheetName) throw new Error('Workbook has no sheets')
+        const sheet = wb.Sheets[firstSheetName]
+        const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false })
+        hdrs = rows.length > 0 ? Object.keys(rows[0]) : []
+        parsed = rows.filter(r => Object.values(r).some(v => v && String(v).trim()))
+      } else {
+        await new Promise((resolve) => {
+          Papa.parse(file, {
+            header: true,
+            skipEmptyLines: 'greedy',
+            transformHeader: h => h.trim(),
+            complete: (res) => {
+              hdrs = res.meta.fields || []
+              parsed = res.data.filter(r => Object.values(r).some(v => v && String(v).trim()))
+              resolve()
+            },
+            error: (err) => { setError('CSV parse error: ' + err.message); resolve() },
+          })
+        })
+      }
+
+      if (hdrs.length === 0) {
+        setError('Could not find any columns. Make sure row 1 contains the column headers.')
+        return
+      }
+
+      setHeaders(hdrs)
+      setRawRows(parsed)
+      setMapping(detectMapping(hdrs))
+    } catch (err) {
+      setError('File parse error: ' + (err?.message || 'unknown'))
+    }
   }
 
   const analysis = useMemo(() => {
@@ -341,7 +372,7 @@ export default function AdminVoterUpload() {
         {!result && (
           <section className="upload-card">
             <label className="upload-dropzone">
-              <input type="file" accept=".csv,text/csv" onChange={handleFile} hidden />
+              <input type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={handleFile} hidden />
               <div className="upload-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -349,7 +380,7 @@ export default function AdminVoterUpload() {
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
               </div>
-              <strong>{fileName || 'Choose a CSV file'}</strong>
+              <strong>{fileName || 'Choose a CSV or Excel file'}</strong>
               <span className="muted">Any of these column names work: first_name / fname, last_name / sname, gender / sex, dob / date_of_birth, caw / ward, id_passport_no / id_number, etc.</span>
             </label>
 
