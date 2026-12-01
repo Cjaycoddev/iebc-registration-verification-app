@@ -5,3 +5,8 @@ dist
 .env.*.local
 .vercel
 *.log
+
+# Backup and temporary files
+*.bak_*
+*.txt
+apply-*.mjs
