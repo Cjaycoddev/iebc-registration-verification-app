@@ -46,7 +46,7 @@ export default function Login() {
       return setError('No profile row for this account. Contact the administrator.')
     }
 
-    const dest = profile.role === 'superadmin' ? '/admin' : '/officer'
+    const dest = { superadmin: '/admin', po: '/po', cro: '/cro', nro: '/nro' }[profile.role] || '/officer'
     console.log('[login] DECISION  role:', profile.role, ' dest:', dest)
     navigate(dest, { replace: true })
   }

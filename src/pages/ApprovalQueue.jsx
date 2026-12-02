@@ -107,7 +107,7 @@ export default function ApprovalQueue() {
   }
 
   const canAct = me && STAGES[me.role]
-  const back = me?.role === 'superadmin' ? '/admin' : '/officer'
+  const back = { superadmin: '/admin', cro: '/cro', nro: '/nro', po: '/po' }[me?.role] || '/officer'
 
   return (
     <div className="admin">

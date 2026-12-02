@@ -59,9 +59,11 @@ export default function AdminVoters() {
     if (status === 'verified') qb = qb.not('verified_at', 'is', null)
     if (status === 'unverified') qb = qb.is('verified_at', null)
     if (/\d/.test(term) && /^[A-Za-z0-9]{3,}$/.test(term)) {
-      qb = qb.ilike('id_number', '%' + term + '%')
+      qb = qb.eq('id_number', term) // exact ID, uses the unique index
     } else {
-      for (const w of nameWords(term)) qb = qb.or('first_name.ilike.*' + w + '*,last_name.ilike.*' + w + '*')
+      const ws = nameWords(term)
+      if (ws.length) qb = qb.ilike('last_name', '%' + ws[ws.length - 1] + '%') // last name, uses the trigram index
+      if (ws.length > 1) qb = qb.ilike('first_name', ws[0] + '%') // narrows the few rows already found
     }
     return qb
   }, [county, constituency, ward, gender, status, term])
@@ -72,8 +74,7 @@ export default function AdminVoters() {
     ;(async () => {
       setLoading(true); setError(''); setMatchCount(null)
       const { data, error: err } = await applyFilters(supabase.from('voters').select(LIST_COLUMNS))
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
+        .order('id_number', { ascending: true })
         .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
       if (cancelled) return
       if (err) setError(err.message)
@@ -145,7 +146,7 @@ export default function AdminVoters() {
           <div>
             <h1>All Voters</h1>
             <p className="muted">
-              {loading ? 'Loading...' : 'Page ' + (page + 1) + ', newest first.'}{' '}
+              {loading ? 'Loading...' : 'Page ' + (page + 1) + ', ordered by ID number.'}{' '}
               {matchCount !== null
                 ? 'About ' + matchCount.toLocaleString() + ' match.'
                 : <button className="btn-link" onClick={countMatches} disabled={counting}>{counting ? 'Counting...' : 'Count matches'}</button>}
@@ -162,7 +163,7 @@ export default function AdminVoters() {
 
         <section className="voters-filters">
           <input type="search" className="search-input"
-            placeholder="Search by name or ID number (3+ characters)"
+            placeholder="Search by last name, or full ID number"
             value={input} onChange={e => setInput(e.target.value)} />
           <select value={county} onChange={e => { setCounty(e.target.value); setConstituency(''); setWard(''); setPage(0) }}>
             <option value="">All counties</option>

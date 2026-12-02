@@ -11,6 +11,9 @@ import RegisterOfficer from './pages/RegisterOfficer'
 import VoterRegistration from './pages/VoterRegistration'
 import VerifyVoter from './pages/VerifyVoter'
 import OfficerDashboard from './pages/OfficerDashboard'
+import PODashboard from './pages/PODashboard'
+import CRODashboard from './pages/CRODashboard'
+import NRODashboard from './pages/NRODashboard'
 
 function useSession() {
   const [session, setSession] = useState(undefined)
@@ -69,6 +72,9 @@ export default function App() {
         <Route path="/admin/register-officer" element={<Protected adminOnly><RegisterOfficer /></Protected>} />
         <Route path="/admin/voter-registration" element={<Protected><VoterRegistration /></Protected>} />
         <Route path="/admin/verify" element={<Protected><VerifyVoter /></Protected>} />
+        <Route path="/po" element={<Protected><PODashboard /></Protected>} />
+        <Route path="/cro" element={<Protected><CRODashboard /></Protected>} />
+        <Route path="/nro" element={<Protected><NRODashboard /></Protected>} />
         <Route path="/officer" element={<Protected><OfficerDashboard /></Protected>} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>

@@ -35,7 +35,7 @@ function Num({ value }) {
   return <>{fmt(useCountUp(value))}</>
 }
 
-export default function ResultsDashboard() {
+export default function ResultsDashboard({ canReview = false, asHome = false }) {
   const navigate = useNavigate()
   const [tally, setTally] = useState(null)
   const [areas, setAreas] = useState([])
@@ -79,8 +79,11 @@ export default function ResultsDashboard() {
       <header className="admin-header">
         <Logo size={36} showText />
         <div style={{ display: 'flex', gap: 8 }}>
+          {canReview && <button className="btn-primary" onClick={() => navigate('/admin/approvals')}>Review forms</button>}
           <button className="btn-ghost" onClick={load}>Refresh</button>
-          <button className="btn-ghost" onClick={() => navigate(-1)}>Back</button>
+          {asHome
+            ? <button className="btn-ghost" onClick={async () => { await supabase.auth.signOut(); navigate('/login', { replace: true }) }}>Sign out</button>
+            : <button className="btn-ghost" onClick={() => navigate(-1)}>Back</button>}
         </div>
       </header>
 

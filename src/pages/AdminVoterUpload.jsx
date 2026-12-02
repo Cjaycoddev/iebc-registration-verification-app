@@ -4,6 +4,7 @@ import Papa from 'papaparse'
 import * as XLSX from 'xlsx'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
+import { LOCATIONS } from '../lib/locations'
 
 // ---- Column alias map: any of these header names maps to our canonical field ----
 const ALIASES = {
@@ -141,13 +142,48 @@ function validateRow(canonical) {
 
   if (!canonical.dob) errors.push('dob: could not parse "' + (canonical._raw_dob ?? '') + '" as a valid date')
 
-  if (!canonical.county) errors.push('county: required')
-  if (!canonical.constituency) errors.push('constituency: required')
-  if (!canonical.ward) errors.push('ward: required')
+  if (!canonical.county) {
+    errors.push(canonical._raw_county
+      ? `county: "${canonical._raw_county}" not in the 47-county list`
+      : 'county: required')
+  } else if (!canonical.constituency) {
+    errors.push(canonical._raw_const
+      ? `constituency: "${canonical._raw_const}" not found in ${canonical.county}`
+      : 'constituency: required')
+  } else if (!canonical.ward) {
+    errors.push(canonical._raw_ward
+      ? `ward: "${canonical._raw_ward}" not found in ${canonical.county} / ${canonical.constituency}`
+      : 'ward: required')
+  }
   if (!canonical.polling_station) errors.push('polling_station: required')
 
   return errors
 }
+
+function normaliseCounty(raw) {
+  if (!raw) return null
+  let s = String(raw).trim().replace(/\s+county$/i, '').trim()
+  const match = Object.keys(LOCATIONS).find(k => k.toLowerCase() === s.toLowerCase())
+  return match || null
+}
+
+function normaliseConstituency(raw, county) {
+  if (!raw || !county) return null
+  const countyData = LOCATIONS[county]
+  if (!countyData) return null
+  const match = Object.keys(countyData).find(k => k.toLowerCase() === String(raw).trim().toLowerCase())
+  return match || null
+}
+
+function normaliseWard(raw, county, constituency) {
+  if (!raw || !county || !constituency) return null
+  const wards = LOCATIONS[county]?.[constituency]
+  if (!wards) return null
+  const match = Object.keys(wards).find(k => k.toLowerCase() === String(raw).trim().toLowerCase())
+  return match || null
+}
+
+
 
 function buildCanonical(row, mapping) {
   const get = (field) => {
@@ -164,6 +200,13 @@ function buildCanonical(row, mapping) {
 
   const idParsed = parseId(rawId, rawType)
 
+  const rawCounty = get('county')
+  const normCounty = normaliseCounty(rawCounty)
+  const rawConst = get('constituency')
+  const normConst = normaliseConstituency(rawConst, normCounty)
+  const rawWard = get('ward')
+  const normWard = normaliseWard(rawWard, normCounty, normConst)
+
   return {
     first_name:      get('first_name'),
     middle_name:     get('middle_name') || null,
@@ -171,15 +214,18 @@ function buildCanonical(row, mapping) {
     gender:          normaliseGender(rawGender),
     dob:             normaliseDate(rawDob),
     phone:           normalisePhone(get('phone')),
-    county:          get('county'),
-    constituency:    get('constituency'),
-    ward:            get('ward'),
+    county:          normCounty,
+    constituency:    normConst,
+    ward:            normWard,
     polling_center:  pollingCenter || null,
     polling_station: pollingStation || '',
     id_type:         idParsed.id_type,
     id_number:       idParsed.id_number,
     _raw_gender:     rawGender,
     _raw_dob:        rawDob,
+    _raw_county:     rawCounty,
+    _raw_const:      rawConst,
+    _raw_ward:       rawWard,
     _idError:        idParsed.error,
   }
 }
@@ -229,12 +275,28 @@ export default function AdminVoterUpload() {
       if (isXlsx) {
         const buffer = await file.arrayBuffer()
         const wb = XLSX.read(buffer, { type: 'array' })
-        const firstSheetName = wb.SheetNames[0]
-        if (!firstSheetName) throw new Error('Workbook has no sheets')
-        const sheet = wb.Sheets[firstSheetName]
-        const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false })
-        hdrs = rows.length > 0 ? Object.keys(rows[0]) : []
-        parsed = rows.filter(r => Object.values(r).some(v => v && String(v).trim()))
+        if (!wb.SheetNames.length) throw new Error('Workbook has no sheets')
+
+        for (const sName of wb.SheetNames) {
+          const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sName], { header: 1, defval: '', raw: false })
+          if (!aoa.length) continue
+
+          let hIdx = aoa.slice(0, 15).findIndex(r =>
+            r.some(v => /^(county|constituency|caw|ward|fname|sname|id_passport_no|id_number)$/i.test(String(v).trim()))
+          )
+          if (hIdx < 0) hIdx = aoa.findIndex(r => r.filter(v => String(v).trim()).length >= 2)
+          if (hIdx < 0) continue
+
+          const rawHdrs = aoa[hIdx].map(v => String(v).trim())
+          const validCols = rawHdrs.map((h, i) => ({ h, i })).filter(c => c.h)
+          if (!validCols.length) continue
+
+          hdrs = validCols.map(c => c.h)
+          parsed = aoa.slice(hIdx + 1)
+            .map(r => Object.fromEntries(validCols.map(c => [c.h, r[c.i] ?? ''])))
+            .filter(r => Object.values(r).some(v => v && String(v).trim()))
+          break
+        }
       } else {
         await new Promise((resolve) => {
           Papa.parse(file, {

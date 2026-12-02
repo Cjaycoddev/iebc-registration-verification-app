@@ -147,6 +147,9 @@ export default function AdminDashboard() {
             <button className="btn-ghost" onClick={() => navigate('/admin/results')}>Results</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/verify')}>Verify Voter</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/voter-registration')}>Register Voter</button>
+            <button className="btn-ghost" onClick={() => navigate('/po')}>Presiding Officer View</button>
+            <button className="btn-ghost" onClick={() => navigate('/cro')}>Returning Officer View</button>
+            <button className="btn-ghost" onClick={() => navigate('/nro')}>National Officer View</button>
             <button className="btn-primary" onClick={() => navigate('/admin/register-officer')}>+ Register Officer</button>
           </div>
         </div>

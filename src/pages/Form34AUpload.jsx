@@ -182,8 +182,7 @@ export default function Form34AUpload() {
           </div>
 
           <section className="upload-card">
-            <label className="upload-dropzone">
-              <input type="file" accept="image/*" capture="environment" onChange={handleFile} hidden />
+            <div className="upload-dropzone" style={{ cursor: 'default' }}>
               <div className="upload-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -191,9 +190,19 @@ export default function Form34AUpload() {
                   <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
                 </svg>
               </div>
-              <strong>Upload image or take photo</strong>
+              <strong>Upload Form 34A image</strong>
               <span className="muted">JPG, PNG, HEIC  form will be read automatically</span>
-            </label>
+              <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <label className="btn-primary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <input type="file" accept="image/*" capture="environment" onChange={handleFile} hidden />
+                  Open Camera
+                </label>
+                <label className="btn-ghost" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <input type="file" accept="image/*" onChange={handleFile} hidden />
+                  Upload from Files
+                </label>
+              </div>
+            </div>
             {error && <div className="form-error" style={{ marginTop: 16 }}>{error}</div>}
           </section>
         </main>
@@ -257,7 +266,7 @@ export default function Form34AUpload() {
             <p className="muted">Transmitted to constituency returning officer for verification.</p>
             <div className="upload-actions" style={{ justifyContent: 'center', marginTop: 24 }}>
               <button className="btn-ghost" onClick={() => { setStep('upload'); setExtracted(null); setImagePreview(null) }}>Upload another</button>
-              <button className="btn-primary" onClick={() => navigate('/admin/results')}>View Results</button>
+              <button className="btn-primary" onClick={() => navigate('/po')}>Back to dashboard</button>
             </div>
           </div>
         </main>
