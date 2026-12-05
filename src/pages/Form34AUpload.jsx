@@ -87,6 +87,34 @@ export default function Form34AUpload() {
     }))
   }
 
+  function updateOfficial(role, field, value) {
+    setExtracted(prev => ({
+      ...prev,
+      officials: {
+        ...prev.officials,
+        [role]: { ...(prev.officials?.[role] || {}), [field]: value },
+      }
+    }))
+  }
+
+  function updateAgent(idx, field, value) {
+    setExtracted(prev => ({
+      ...prev,
+      agents: prev.agents.map((a, i) => i === idx ? { ...a, [field]: value } : a),
+    }))
+  }
+
+  function removeAgent(idx) {
+    setExtracted(prev => ({ ...prev, agents: prev.agents.filter((_, i) => i !== idx) }))
+  }
+
+  function updateDispute(idx, field, value) {
+    setExtracted(prev => ({
+      ...prev,
+      disputes: prev.disputes.map((d, i) => i === idx ? { ...d, [field]: value } : d),
+    }))
+  }
+
   const candidateSum = extracted?.candidates?.reduce((s, c) => s + (c.votes || 0), 0) || 0
   const validMatches = extracted && candidateSum === extracted.totals?.valid_votes
   const votesMatch = extracted && (extracted.totals?.valid_votes + extracted.totals?.rejected_votes) === extracted.totals?.total_votes_cast
@@ -117,14 +145,27 @@ export default function Form34AUpload() {
           form_type: '34A',
           form_level: 'polling_station',
           county: extracted.location.county,
+          county_code: extracted.location.county_code || null,
           constituency: extracted.location.constituency,
+          constituency_code: extracted.location.constituency_code || null,
           ward: extracted.location.ward,
+          ward_code: extracted.location.ward_code || null,
           polling_station: extracted.location.polling_station,
+          polling_station_code: extracted.location.polling_station_code || null,
           stream: extracted.location.stream || '1',
           votes_data: votesData,
+          total_registered_voters: extracted.totals.registered_voters,
           total_valid_votes: extracted.totals.valid_votes,
           total_rejected_votes: extracted.totals.rejected_votes,
-          total_registered_voters: extracted.totals.registered_voters,
+          total_votes_cast: extracted.totals.total_votes_cast,
+          total_objected_votes: extracted.totals.objected_votes || 0,
+          total_disputed_votes: extracted.totals.disputed_votes || 0,
+          presiding_officer_name: extracted.officials?.presiding_officer?.name || null,
+          presiding_officer_signed_at: extracted.officials?.presiding_officer?.signed_date || null,
+          deputy_presiding_officer_name: extracted.officials?.deputy_presiding_officer?.name || null,
+          deputy_presiding_officer_signed_at: extracted.officials?.deputy_presiding_officer?.signed_date || null,
+          agents: extracted.agents || [],
+          disputes: extracted.disputes || [],
           status: 'pending_superadmin_34a',
           submitted_by: user?.id,
           submitted_at: new Date().toISOString(),
@@ -280,17 +321,26 @@ export default function Form34AUpload() {
               <h3>Polling Station</h3>
               <div className="form34a-grid">
                 {[
-                  ['county', 'County'],
-                  ['constituency', 'Constituency'],
-                  ['ward', 'Ward'],
-                  ['polling_station', 'Polling Station'],
-                  ['stream', 'Stream'],
-                ].map(([f, label]) => (
-                  <label key={f}>
-                    {label}
-                    <input value={extracted.location[f] || ''} onChange={e => updateLocation(f, e.target.value)} />
-                  </label>
+                  ['county', 'county_code', 'County'],
+                  ['constituency', 'constituency_code', 'Constituency'],
+                  ['ward', 'ward_code', 'Ward'],
+                  ['polling_station', 'polling_station_code', 'Polling Station'],
+                ].map(([f, codeF, label]) => (
+                  <div key={f} className="form34a-pair">
+                    <label style={{ flex: 2 }}>
+                      {label}
+                      <input value={extracted.location[f] || ''} onChange={e => updateLocation(f, e.target.value)} />
+                    </label>
+                    <label style={{ flex: 1 }}>
+                      Code
+                      <input value={extracted.location[codeF] || ''} onChange={e => updateLocation(codeF, e.target.value)} maxLength={6} />
+                    </label>
+                  </div>
                 ))}
+                <label>
+                  Stream
+                  <input value={extracted.location.stream || ''} onChange={e => updateLocation('stream', e.target.value)} />
+                </label>
               </div>
             </section>
 
@@ -302,6 +352,8 @@ export default function Form34AUpload() {
                   ['total_votes_cast', 'Total Votes Cast'],
                   ['valid_votes', 'Valid Votes'],
                   ['rejected_votes', 'Rejected Ballots'],
+                  ['objected_votes', 'Rejection Objected To'],
+                  ['disputed_votes', 'Disputed Votes'],
                 ].map(([f, label]) => (
                   <label key={f}>
                     {label}
@@ -346,6 +398,74 @@ export default function Form34AUpload() {
                 </div>
               )}
             </section>
+
+            <section className="form34a-section">
+              <h3>Officials &amp; Signatures</h3>
+              <div className="form34a-grid">
+                <label>
+                  Presiding Officer
+                  <input value={extracted.officials?.presiding_officer?.name || ''}
+                    onChange={e => updateOfficial('presiding_officer', 'name', e.target.value)} />
+                </label>
+                <label>
+                  Signed date
+                  <input type="date" value={extracted.officials?.presiding_officer?.signed_date || ''}
+                    onChange={e => updateOfficial('presiding_officer', 'signed_date', e.target.value)} />
+                </label>
+                <label>
+                  Deputy Presiding Officer
+                  <input value={extracted.officials?.deputy_presiding_officer?.name || ''}
+                    onChange={e => updateOfficial('deputy_presiding_officer', 'name', e.target.value)} />
+                </label>
+                <label>
+                  Signed date
+                  <input type="date" value={extracted.officials?.deputy_presiding_officer?.signed_date || ''}
+                    onChange={e => updateOfficial('deputy_presiding_officer', 'signed_date', e.target.value)} />
+                </label>
+              </div>
+            </section>
+
+            {(extracted.agents || []).length > 0 && (
+              <section className="form34a-section">
+                <h3>Agents / Witnesses ({extracted.agents.length})</h3>
+                <table className="form34a-candidates">
+                  <thead>
+                    <tr><th>Name</th><th>ID / Passport</th><th>Party</th><th>Tel</th><th>Signed</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    {extracted.agents.map((a, i) => (
+                      <tr key={i}>
+                        <td><input value={a.name || ''} onChange={e => updateAgent(i, 'name', e.target.value)} /></td>
+                        <td><input value={a.id_passport || ''} onChange={e => updateAgent(i, 'id_passport', e.target.value)} /></td>
+                        <td><input value={a.party || ''} onChange={e => updateAgent(i, 'party', e.target.value)} /></td>
+                        <td><input value={a.tel || ''} onChange={e => updateAgent(i, 'tel', e.target.value)} /></td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input type="checkbox" checked={!!a.signed} onChange={e => updateAgent(i, 'signed', e.target.checked)} />
+                        </td>
+                        <td><button className="btn-link" onClick={() => removeAgent(i)} style={{ color: '#dc2626' }}>Remove</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {(extracted.disputes || []).length > 0 && (
+              <section className="form34a-section">
+                <h3>Disputed Votes ({extracted.disputes.length})</h3>
+                <table className="form34a-candidates">
+                  <thead><tr><th>Ballot Serial</th><th>Assigned Candidate</th></tr></thead>
+                  <tbody>
+                    {extracted.disputes.map((d, i) => (
+                      <tr key={i}>
+                        <td><input value={d.ballot_paper_serial || ''} onChange={e => updateDispute(i, 'ballot_paper_serial', e.target.value)} /></td>
+                        <td><input value={d.candidate || ''} onChange={e => updateDispute(i, 'candidate', e.target.value)} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
 
             {error && <div className="form-error">{error}</div>}
 

@@ -2278,3 +2278,14 @@ html, body {
 // form-card clips dropdowns if overflow hidden  override
 .register-page .form-card { overflow: visible !important; }
 .register-page .form-card::before { border-radius: 16px 16px 0 0; }
+// ===== IEBC: Form 34A Pair Layout =====
+.form34a-pair {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.form34a-pair label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

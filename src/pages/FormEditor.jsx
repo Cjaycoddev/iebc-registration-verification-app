@@ -95,14 +95,21 @@ export default function FormEditor() {
 
       const updates = {
         county: form.county,
+        county_code: form.county_code,
         constituency: form.constituency,
+        constituency_code: form.constituency_code,
         ward: form.ward,
+        ward_code: form.ward_code,
         polling_station: form.polling_station,
+        polling_station_code: form.polling_station_code,
         stream: form.stream,
         votes_data: votesData,
+        total_registered_voters: form.total_registered_voters,
         total_valid_votes: form.total_valid_votes,
         total_rejected_votes: form.total_rejected_votes,
-        total_registered_voters: form.total_registered_voters,
+        total_votes_cast: form.total_votes_cast,
+        total_objected_votes: form.total_objected_votes,
+        total_disputed_votes: form.total_disputed_votes,
         updated_at: new Date().toISOString(),
       }
 
@@ -184,17 +191,26 @@ export default function FormEditor() {
           <h3>Polling Station</h3>
           <div className="form34a-grid">
             {[
-              ['county', 'County'],
-              ['constituency', 'Constituency'],
-              ['ward', 'Ward'],
-              ['polling_station', 'Polling Station'],
-              ['stream', 'Stream'],
-            ].map(([f, label]) => (
-              <label key={f}>
-                {label}
-                <input value={form[f] || ''} onChange={e => updateLocation(f, e.target.value)} />
-              </label>
+              ['county', 'county_code', 'County'],
+              ['constituency', 'constituency_code', 'Constituency'],
+              ['ward', 'ward_code', 'Ward'],
+              ['polling_station', 'polling_station_code', 'Polling Station'],
+            ].map(([f, codeF, label]) => (
+              <div key={f} className="form34a-pair">
+                <label style={{ flex: 2 }}>
+                  {label}
+                  <input value={form[f] || ''} onChange={e => updateLocation(f, e.target.value)} />
+                </label>
+                <label style={{ flex: 1 }}>
+                  Code
+                  <input value={form[codeF] || ''} onChange={e => updateLocation(codeF, e.target.value)} />
+                </label>
+              </div>
             ))}
+            <label>
+              Stream
+              <input value={form.stream || ''} onChange={e => updateLocation('stream', e.target.value)} />
+            </label>
           </div>
         </section>
 
@@ -206,6 +222,8 @@ export default function FormEditor() {
               ['total_votes_cast', 'Total Votes Cast'],
               ['total_valid_votes', 'Valid Votes'],
               ['total_rejected_votes', 'Rejected Ballots'],
+              ['total_objected_votes', 'Rejection Objected To'],
+              ['total_disputed_votes', 'Disputed Votes'],
             ].map(([f, label]) => (
               <label key={f}>
                 {label}
