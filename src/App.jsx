@@ -9,6 +9,7 @@ import RegisterOfficer from './pages/RegisterOfficer'
 import VoterRegistration from './pages/VoterRegistration'
 import VerifyVoter from './pages/VerifyVoter'
 import FormsList from './pages/FormsList'
+import AdminOfficers from './pages/AdminOfficers'
 import Form34AUpload from './pages/Form34AUpload'
 import FormEditor from './pages/FormEditor'
 import ResultsDashboard from './pages/ResultsDashboard'
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/admin/voters" element={<Protected adminOnly><AdminVoters /></Protected>} />
         <Route path="/admin/upload-voters" element={<Protected adminOnly><AdminVoterUpload /></Protected>} />
         <Route path="/admin/register-officer" element={<Protected adminOnly><RegisterOfficer /></Protected>} />
+        <Route path="/admin/officers" element={<Protected adminOnly><AdminOfficers /></Protected>} />
         <Route path="/admin/forms" element={<Protected adminOnly><FormsList /></Protected>} />
         <Route path="/admin/forms/:id" element={<Protected adminOnly><FormEditor /></Protected>} />
 

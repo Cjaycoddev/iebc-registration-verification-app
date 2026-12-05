@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
@@ -15,25 +15,18 @@ export default function Login() {
     setError('')
     setLoading(true)
 
-    console.log('[login] attempting:', email)
-
     const { data: auth, error: signInErr } = await supabase.auth.signInWithPassword({ email, password })
 
     if (signInErr) {
-      console.error('[login] sign-in error:', signInErr.message)
       setLoading(false)
       return setError(signInErr.message)
     }
 
-    console.log('[login] sign-in OK, user.id=', auth.user.id)
-
     const { data: profile, error: pErr } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, status')
       .eq('id', auth.user.id)
       .maybeSingle()
-
-    console.log('[login] profile fetch  error:', pErr?.message ?? 'none', ' data:', profile)
 
     setLoading(false)
 
@@ -45,9 +38,12 @@ export default function Login() {
       await supabase.auth.signOut()
       return setError('No profile row for this account. Contact the administrator.')
     }
+    if (profile.status === 'suspended') {
+      await supabase.auth.signOut()
+      return setError('Account suspended. Contact your administrator.')
+    }
 
     const dest = { superadmin: '/admin', po: '/po', cro: '/cro', nro: '/nro' }[profile.role] || '/officer'
-    console.log('[login] DECISION  role:', profile.role, ' dest:', dest)
     navigate(dest, { replace: true })
   }
 
@@ -65,7 +61,7 @@ export default function Login() {
       <div className="login-form-wrap">
         <form className="login-form" onSubmit={handleSubmit}>
           <h2>Sign In</h2>
-          <p className="muted">IEBC staff  admins &amp; registration officers</p>
+          <p className="muted">IEBC staff  admins &amp; field officers</p>
 
           <label>
             Email
@@ -84,7 +80,7 @@ export default function Login() {
           {error && <div className="form-error" role="alert">{error}</div>}
 
           <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? 'Signing in' : 'Sign In'}
+            {loading ? 'Signing in...' : 'Sign In'}
           </button>
 
           <p className="login-footer">Protected by IEBC Security Policy</p>
