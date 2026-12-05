@@ -6,7 +6,7 @@
 const SUPABASE_URL   = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''
 const SUPABASE_ANON  = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || ''
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || ''
-const GEMINI_MODEL   = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+const GEMINI_MODEL   = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
 const GEMINI_MOCK_RAW = process.env.GEMINI_MOCK
 const GEMINI_MOCK    = GEMINI_MOCK_RAW !== 'false' && String(GEMINI_MOCK_RAW || '').toLowerCase() === 'true'
 const MAX_BASE64_MB  = 15
