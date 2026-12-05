@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
 
 const PAGE_SIZE = 50
+
 const STATUS_LABELS = {
-  pending_superadmin_34a: 'Superadmin review',
-  pending_cro: 'Returning officer',
+  pending_superadmin_34a: 'Awaiting YOUR approval (34A)',
+  pending_cro: 'Awaiting CRO',
   confirmed_34a: '34A confirmed',
-  pending_superadmin_34b: 'Superadmin review (34B)',
-  pending_nro: 'National officer',
+  pending_superadmin_34b: 'Awaiting YOUR approval (34B)',
+  pending_nro: 'Awaiting NRO',
   confirmed_34b: '34B confirmed',
   rejected: 'Rejected',
   draft: 'Draft',
@@ -42,19 +43,21 @@ export default function FormsList() {
   const [forms, setForms] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [status, setStatus] = useState('')
   const [formType, setFormType] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
+  const [acting, setActing] = useState(null)
 
-  useEffect(() => {
-    (async () => {
-      setLoading(true); setError('')
-      try { setForms(await fetchAllForms()) }
-      catch (e) { setError(e.message || 'Load failed') }
-      setLoading(false)
-    })()
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setForms(await fetchAllForms()) }
+    catch (e) { setError(e.message || 'Load failed') }
+    setLoading(false)
   }, [])
+
+  useEffect(() => { load() }, [load])
 
   const filtered = useMemo(() => {
     let list = [...forms]
@@ -76,15 +79,43 @@ export default function FormsList() {
   const safePage = Math.min(page, totalPages - 1)
   const pageRows = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
 
+  const pendingCount = useMemo(
+    () => forms.filter(f => f.status === 'pending_superadmin_34a' || f.status === 'pending_superadmin_34b').length,
+    [forms]
+  )
+
+  async function actOnForm(formId, action, note) {
+    setActing(formId); setError(''); setNotice('')
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      const { data, error: err } = await supabase.rpc('advance_form', {
+        p_form_id: formId,
+        p_action: action,
+        p_actor_id: user.id,
+        p_note: note || null,
+      })
+      if (err) throw new Error(err.message)
+      if (data?.error) throw new Error(data.error + (data.from ? ' (from ' + data.from + ')' : ''))
+      setNotice(action === 'approve' ? 'Form approved ' : 'Form rejected')
+      await load()
+    } catch (e) {
+      setError(e.message || 'Action failed')
+    }
+    setActing(null)
+  }
+
   function reset() { setStatus(''); setFormType(''); setSearch(''); setPage(0) }
 
-  const pendingCount = forms.filter(f => f.status && f.status.startsWith('pending')).length
+  function canApprove(f) {
+    return f.status === 'pending_superadmin_34a' || f.status === 'pending_superadmin_34b'
+  }
 
   return (
     <div className="admin">
       <header className="admin-header">
         <Logo size={36} showText />
         <div className="admin-header-right">
+          <button className="btn-ghost" onClick={load}>Refresh</button>
           <button className="btn-ghost" onClick={() => navigate(-1)}>Back</button>
         </div>
       </header>
@@ -94,7 +125,10 @@ export default function FormsList() {
           <div>
             <h1>All Forms</h1>
             <p className="muted">
-              {loading ? 'Loading...' : `${filtered.length.toLocaleString()} form${filtered.length === 1 ? '' : 's'}${pendingCount > 0 ? `  ${pendingCount} awaiting review` : ''}`}
+              {loading ? 'Loading...' : `${filtered.length.toLocaleString()} form${filtered.length === 1 ? '' : 's'}`}
+              {pendingCount > 0 && !loading && (
+                <span style={{ color: '#d97706', fontWeight: 600 }}>  {pendingCount} awaiting your approval</span>
+              )}
             </p>
           </div>
           <div className="admin-actions">
@@ -102,6 +136,42 @@ export default function FormsList() {
             <button className="btn-primary" onClick={() => navigate('/admin/forms/upload')}>+ Upload Form 34A</button>
           </div>
         </div>
+
+        {pendingCount > 0 && (
+          <div style={{
+            background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+            border: '1px solid #fcd34d',
+            borderRadius: 12,
+            padding: '14px 18px',
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap'
+          }}>
+            <div>
+              <strong style={{ color: '#92400e' }}>{pendingCount} form{pendingCount === 1 ? '' : 's'} awaiting your approval</strong>
+              <p className="muted" style={{ margin: '4px 0 0', fontSize: '.85rem', color: '#78350f' }}>
+                These forms need superadmin sign-off before proceeding to CRO or NRO.
+              </p>
+            </div>
+            <button className="btn-primary" onClick={() => { setStatus('pending_superadmin_34a'); setPage(0) }}>
+              Show 34As
+            </button>
+          </div>
+        )}
+
+        {notice && (
+          <div style={{
+            background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 10,
+            padding: '10px 14px', marginBottom: 16, color: '#047857', fontSize: '.9rem'
+          }}>
+            {notice}
+          </div>
+        )}
+
+        {error && <div className="form-error" style={{ marginBottom: 16 }}>{error}</div>}
 
         <section className="voters-filters">
           <input type="search" className="search-input"
@@ -115,26 +185,22 @@ export default function FormsList() {
           </select>
           <select value={status} onChange={e => { setStatus(e.target.value); setPage(0) }}>
             <option value="">All statuses</option>
-            <option value="pending_superadmin_34a">Superadmin review</option>
-            <option value="pending_cro">Returning officer</option>
+            <option value="pending_superadmin_34a">Awaiting your approval (34A)</option>
+            <option value="pending_cro">Awaiting CRO</option>
             <option value="confirmed_34a">34A confirmed</option>
+            <option value="pending_superadmin_34b">Awaiting your approval (34B)</option>
+            <option value="pending_nro">Awaiting NRO</option>
+            <option value="confirmed_34b">34B confirmed</option>
             <option value="rejected">Rejected</option>
           </select>
           <button className="btn-ghost" onClick={reset}>Reset</button>
         </section>
-
-        {error && <div className="form-error">{error}</div>}
 
         {loading ? (
           <div className="skeleton-list">{[...Array(5)].map((_, i) => <div key={i} className="skeleton-row" />)}</div>
         ) : filtered.length === 0 ? (
           <div className="empty-state">
             <p>No forms {forms.length > 0 ? 'matching filters' : 'yet'}.</p>
-            {forms.length === 0 && (
-              <button className="btn-primary" onClick={() => navigate('/admin/forms/upload')}>
-                Upload the first Form 34A
-              </button>
-            )}
           </div>
         ) : (
           <>
@@ -149,30 +215,66 @@ export default function FormsList() {
                     <th>Rejected</th>
                     <th>Status</th>
                     <th>Submitted</th>
-                    <th></th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pageRows.map(f => (
-                    <tr key={f.id}>
-                      <td><span className="status-pill status-active">{f.form_type}</span></td>
-                      <td>
-                        {f.county}
-                        <span className="muted">  {f.constituency}</span>
-                        {f.ward && <span className="muted">  {f.ward}</span>}
-                      </td>
-                      <td>{f.polling_station || ''}{f.stream ? <span className="muted"> (S{f.stream})</span> : ''}</td>
-                      <td>{Number(f.total_valid_votes || 0).toLocaleString()}</td>
-                      <td>{Number(f.total_rejected_votes || 0).toLocaleString()}</td>
-                      <td>
-                        <span className={'status-pill ' + (f.status?.startsWith('confirmed') ? 'status-active' : f.status === 'rejected' ? 'status-inactive' : 'status-pending')}>
-                          {STATUS_LABELS[f.status] || f.status}
-                        </span>
-                      </td>
-                      <td>{f.submitted_at || f.created_at ? new Date(f.submitted_at || f.created_at).toLocaleDateString() : ''}</td>
-                      <td><button className="btn-link" onClick={() => navigate('/admin/forms/' + f.id)}>View / Edit</button></td>
-                    </tr>
-                  ))}
+                  {pageRows.map(f => {
+                    const isPending = canApprove(f)
+                    const isBusy = acting === f.id
+                    return (
+                      <tr key={f.id} style={isPending ? { background: 'rgba(251,191,36,.06)' } : undefined}>
+                        <td><span className="status-pill status-active">{f.form_type}</span></td>
+                        <td>
+                          {f.county}
+                          <span className="muted">  {f.constituency}</span>
+                          {f.ward && <span className="muted">  {f.ward}</span>}
+                        </td>
+                        <td>{f.polling_station || ''}{f.stream ? <span className="muted"> (S{f.stream})</span> : ''}</td>
+                        <td>{Number(f.total_valid_votes || 0).toLocaleString()}</td>
+                        <td>{Number(f.total_rejected_votes || 0).toLocaleString()}</td>
+                        <td>
+                          <span className={'status-pill ' + (
+                            f.status?.startsWith('confirmed') ? 'status-active'
+                            : f.status === 'rejected' ? 'status-inactive'
+                            : f.status?.startsWith('pending_superadmin') ? 'status-pending'
+                            : 'status-pending'
+                          )}>
+                            {STATUS_LABELS[f.status] || f.status}
+                          </span>
+                        </td>
+                        <td>{f.submitted_at || f.created_at ? new Date(f.submitted_at || f.created_at).toLocaleDateString() : ''}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <button className="btn-link" onClick={() => navigate('/admin/forms/' + f.id)}>View</button>
+                            {isPending && (
+                              <>
+                                <button
+                                  className="btn-link"
+                                  style={{ color: '#059669', fontWeight: 700 }}
+                                  disabled={isBusy}
+                                  onClick={() => actOnForm(f.id, 'approve')}
+                                >
+                                  {isBusy ? '...' : 'Approve'}
+                                </button>
+                                <button
+                                  className="btn-link"
+                                  style={{ color: '#dc2626', fontWeight: 700 }}
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    const n = window.prompt('Reason for rejecting this form:')
+                                    if (n && n.trim()) actOnForm(f.id, 'reject', n.trim())
+                                  }}
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
