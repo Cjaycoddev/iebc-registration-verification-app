@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
 import PODashboard from './PODashboard'
@@ -69,6 +69,8 @@ function RegistrationOfficerHome({ profile }) {
 }
 
 export default function OfficerDashboard() {
+  const [searchParams] = useSearchParams()
+  const viewAs = searchParams.get('viewAs')
   const [profile, setProfile] = useState(undefined)
   const [error, setError] = useState('')
 
@@ -91,14 +93,14 @@ export default function OfficerDashboard() {
     })()
   }, [])
 
-  if (profile === undefined) {
-    return <div className="admin"><main className="admin-main"><p className="muted">Loading dashboard...</p></main></div>
-  }
-  if (error) {
-    return <div className="admin"><main className="admin-main"><div className="form-error">{error}</div></main></div>
-  }
-  if (!profile) {
-    return <div className="admin"><main className="admin-main"><p>Not signed in. Please log in again.</p></main></div>
+  if (profile === undefined) return <div className="admin"><main className="admin-main"><p className="muted">Loading dashboard...</p></main></div>
+  if (error) return <div className="admin"><main className="admin-main"><div className="form-error">{error}</div></main></div>
+  if (!profile) return <div className="admin"><main className="admin-main"><p>Not signed in.</p></main></div>
+
+  if (profile.role === 'superadmin' && viewAs) {
+    if (viewAs === 'po') return <PODashboard systemWide profile={profile} />
+    if (viewAs === 'cro') return <ConstituencyDashboard systemWide profile={profile} />
+    if (viewAs === 'nro') return <ResultsDashboard canReview={true} asHome={true} />
   }
 
   if (profile.role === 'nro') return <ResultsDashboard canReview={true} asHome={true} />

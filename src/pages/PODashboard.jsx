@@ -5,41 +5,36 @@ import Logo from '../components/Logo'
 
 const STATUS_LABELS = {
   pending_superadmin_34a: 'Awaiting superadmin',
-  pending_cro: 'Awaiting CRO review',
+  pending_cro: 'Awaiting CRO',
   confirmed_34a: 'Confirmed',
-  pending_superadmin_34b: '34B in review',
   pending_nro: 'Awaiting NRO',
   confirmed_34b: '34B confirmed',
   rejected: 'Rejected',
 }
 const fmt = n => Number(n || 0).toLocaleString('en-KE')
 
-export default function PODashboard({ profile }) {
+export default function PODashboard({ profile, systemWide = false }) {
   const navigate = useNavigate()
   const [forms, setForms] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(null)
 
-  const station = profile?.polling_station
-  const ward = profile?.ward
-  const constituency = profile?.constituency
-  const county = profile?.county
-
   const load = useCallback(async () => {
+    setError('')
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
-    setError('')
-    const { data, error: err } = await supabase
+    let query = supabase
       .from('election_forms')
-      .select('id, form_type, county, constituency, ward, polling_station, stream, total_valid_votes, total_rejected_votes, total_registered_voters, status, submitted_at, rejection_note')
+      .select('id, form_type, county, constituency, ward, polling_station, stream, total_valid_votes, total_rejected_votes, total_registered_voters, status, submitted_at, submitted_by, rejection_note')
       .eq('form_type', '34A')
-      .eq('submitted_by', user.id)
       .order('submitted_at', { ascending: false, nullsFirst: false })
+    if (!systemWide) query = query.eq('submitted_by', user.id)
+    const { data, error: err } = await query
     if (err) setError(err.message)
     else setForms(data || [])
     setLoading(false)
-  }, [])
+  }, [systemWide])
 
   useEffect(() => {
     load()
@@ -64,28 +59,50 @@ export default function PODashboard({ profile }) {
       <header className="admin-header">
         <Logo size={36} showText />
         <div className="admin-header-right">
-          <span className="admin-user">{profile.full_name || 'Presiding Officer'}{station && '  ' + station}</span>
+          <span className="admin-user">
+            {profile.full_name || 'Presiding Officer'}
+            {!systemWide && profile.polling_station && '  ' + profile.polling_station}
+          </span>
           <button className="btn-ghost" onClick={load}>Refresh</button>
           <button className="btn-ghost" onClick={handleLogout}>Sign out</button>
         </div>
       </header>
 
       <main className="admin-main">
+        {systemWide && (
+          <div style={{
+            background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+            border: '1px solid #93c5fd',
+            borderRadius: 10,
+            padding: '10px 16px',
+            marginBottom: 16,
+            fontSize: '.85rem',
+            color: '#1e40af'
+          }}>
+            <strong>Read-only preview.</strong> You're viewing the Presiding Officer dashboard as superadmin. Submissions from all polling stations shown.
+          </div>
+        )}
         <div className="admin-title-row">
           <div>
-            <h1>Presiding Officer Dashboard</h1>
+            <h1>{systemWide ? 'All Presiding Officers' : 'Presiding Officer Dashboard'}</h1>
             <p className="muted">
-              {station || 'No station assigned'}
-              {ward && '  ' + ward + ' Ward'}
-              {constituency && '  ' + constituency + ' Constituency'}
-              {county && '  ' + county + ' County'}
+              {systemWide
+                ? 'System-wide view of all Form 34A submissions from every polling station'
+                : <>
+                    {profile.polling_station || 'No station assigned'}
+                    {profile.ward && '  ' + profile.ward + ' Ward'}
+                    {profile.constituency && '  ' + profile.constituency + ' Constituency'}
+                    {profile.county && '  ' + profile.county + ' County'}
+                  </>}
             </p>
           </div>
-          <div className="admin-actions">
-            <button className="btn-primary" onClick={() => navigate('/admin/forms/upload')}>
-              + Submit Form 34A
-            </button>
-          </div>
+          {!systemWide && (
+            <div className="admin-actions">
+              <button className="btn-primary" onClick={() => navigate('/admin/forms/upload')}>
+                + Submit Form 34A
+              </button>
+            </div>
+          )}
         </div>
 
         {error && <div className="form-error" style={{ marginBottom: 16 }}>{error}</div>}
@@ -99,7 +116,7 @@ export default function PODashboard({ profile }) {
 
         <section className="officers-section">
           <div className="officers-toolbar">
-            <h2>Your Form 34A Submissions</h2>
+            <h2>{systemWide ? 'All 34A Submissions' : 'Your Form 34A Submissions'}</h2>
             <span className="muted">{forms.length} form{forms.length === 1 ? '' : 's'}</span>
           </div>
 
@@ -107,17 +124,19 @@ export default function PODashboard({ profile }) {
             <div className="skeleton-list">{[...Array(3)].map((_, i) => <div key={i} className="skeleton-row" />)}</div>
           ) : forms.length === 0 ? (
             <div className="empty-state">
-              <p>You haven't submitted any Form 34A yet.</p>
-              <button className="btn-primary" onClick={() => navigate('/admin/forms/upload')}>
-                Submit your first Form 34A
-              </button>
+              <p>{systemWide ? 'No 34A submissions from any polling station yet.' : "You haven't submitted any Form 34A yet."}</p>
+              {!systemWide && (
+                <button className="btn-primary" onClick={() => navigate('/admin/forms/upload')}>
+                  Submit your first Form 34A
+                </button>
+              )}
             </div>
           ) : (
             <div className="table-wrap">
               <table className="officers-table">
                 <thead>
                   <tr>
-                    <th>Station</th><th>Stream</th><th>Valid</th><th>Rejected</th>
+                    <th>Station</th><th>Ward</th><th>Stream</th><th>Valid</th><th>Rejected</th>
                     <th>Status</th><th>Submitted</th><th></th>
                   </tr>
                 </thead>
@@ -125,6 +144,7 @@ export default function PODashboard({ profile }) {
                   {forms.map(f => (
                     <tr key={f.id}>
                       <td>{f.polling_station || ''}</td>
+                      <td>{f.ward || ''}</td>
                       <td>{f.stream || ''}</td>
                       <td>{fmt(f.total_valid_votes)}</td>
                       <td>{fmt(f.total_rejected_votes)}</td>

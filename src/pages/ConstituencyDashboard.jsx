@@ -9,16 +9,17 @@ const fmt = n => Number(n || 0).toLocaleString('en-KE')
 
 const STATUS_LABELS = {
   pending_superadmin_34a: 'Awaiting superadmin',
-  pending_cro: 'Needs your review',
-  confirmed_34a: 'Confirmed by you',
-  pending_superadmin_34b: '34B awaiting superadmin',
+  pending_cro: 'Needs CRO review',
+  confirmed_34a: 'Confirmed',
   pending_nro: 'Awaiting NRO',
   confirmed_34b: '34B confirmed',
   rejected: 'Rejected',
 }
 
-export default function ConstituencyDashboard({ profile }) {
+export default function ConstituencyDashboard({ profile, systemWide = false }) {
   const navigate = useNavigate()
+  const [selectedConstituency, setSelectedConstituency] = useState('')
+  const [allConstituencies, setAllConstituencies] = useState([])
   const [tally, setTally] = useState(null)
   const [forms, setForms] = useState([])
   const [loading, setLoading] = useState(true)
@@ -26,8 +27,22 @@ export default function ConstituencyDashboard({ profile }) {
   const [acting, setActing] = useState(null)
   const [generating, setGenerating] = useState(false)
 
-  const constituency = profile?.constituency
+  const constituency = systemWide ? selectedConstituency : profile?.constituency
   const county = profile?.county
+
+  // Load constituency list for superadmin preview
+  useEffect(() => {
+    if (!systemWide) return
+    ;(async () => {
+      const { data } = await supabase
+        .from('election_forms')
+        .select('constituency')
+        .not('constituency', 'is', null)
+      const unique = Array.from(new Set((data || []).map(r => r.constituency).filter(Boolean))).sort()
+      setAllConstituencies(unique)
+      if (!selectedConstituency && unique.length > 0) setSelectedConstituency(unique[0])
+    })()
+  }, [systemWide])
 
   const load = useCallback(async () => {
     if (!constituency) { setLoading(false); return }
@@ -59,12 +74,13 @@ export default function ConstituencyDashboard({ profile }) {
   }
 
   async function actOnForm(formId, action, note) {
+    if (systemWide) return
     setActing(formId); setError('')
     try {
       const { data: { user } } = await supabase.auth.getUser()
       const { data, error: err } = await supabase.rpc('advance_form', {
         p_form_id: formId,
-        p_action: action,           // 'approve' | 'reject'
+        p_action: action,
         p_actor_id: user.id,
         p_note: note || null,
       })
@@ -78,6 +94,7 @@ export default function ConstituencyDashboard({ profile }) {
   }
 
   async function handleGenerate34B() {
+    if (systemWide) return
     setGenerating(true); setError('')
     try {
       const { data: { user } } = await supabase.auth.getUser()
@@ -109,9 +126,9 @@ export default function ConstituencyDashboard({ profile }) {
   }, [tally])
 
   const allConfirmed = forms34a.length > 0 && forms34a.every(f => f.status === 'confirmed_34a')
-  const canGenerate34B = allConfirmed && !existing34B
+  const canGenerate34B = !systemWide && allConfirmed && !existing34B
 
-  if (!constituency) {
+  if (!constituency && !systemWide) {
     return (
       <div className="admin">
         <header className="admin-header"><Logo size={36} showText /><button className="btn-ghost" onClick={handleLogout}>Sign out</button></header>
@@ -125,24 +142,53 @@ export default function ConstituencyDashboard({ profile }) {
       <header className="admin-header">
         <Logo size={36} showText />
         <div className="admin-header-right">
-          <span className="admin-user">{profile.full_name || 'CRO'}  {constituency}</span>
+          <span className="admin-user">{profile.full_name || 'CRO'}{!systemWide && constituency && '  ' + constituency}</span>
           <button className="btn-ghost" onClick={load}>Refresh</button>
           <button className="btn-ghost" onClick={handleLogout}>Sign out</button>
         </div>
       </header>
 
       <main className="admin-main">
+        {systemWide && (
+          <div style={{
+            background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+            border: '1px solid #93c5fd',
+            borderRadius: 10,
+            padding: '10px 16px',
+            marginBottom: 16,
+            fontSize: '.85rem',
+            color: '#1e40af'
+          }}>
+            <strong>Read-only preview.</strong> You're viewing the CRO dashboard as superadmin. Approve/Reject and Generate 34B actions are restricted to actual CROs.
+          </div>
+        )}
         <div className="admin-title-row">
           <div>
-            <h1>Constituency Dashboard</h1>
-            <p className="muted"><strong>{constituency}</strong>  {county || ''} County  Returning Officer</p>
+            <h1>{systemWide ? 'All Constituencies' : 'Constituency Dashboard'}</h1>
+            {systemWide ? (
+              <p className="muted">
+                <select
+                  value={selectedConstituency}
+                  onChange={e => setSelectedConstituency(e.target.value)}
+                  style={{ padding: '8px 12px', border: '1.5px solid #e2e8f0', borderRadius: 8, fontSize: '.9rem', minWidth: 220 }}
+                >
+                  {allConstituencies.length === 0 && <option value="">No constituencies with forms</option>}
+                  {allConstituencies.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <span style={{ marginLeft: 10 }}> Returning Officer view</span>
+              </p>
+            ) : (
+              <p className="muted"><strong>{constituency}</strong>  {county || ''} County  Returning Officer</p>
+            )}
           </div>
-          <div className="admin-actions">
-            <button className="btn-primary" disabled={!canGenerate34B || generating} onClick={handleGenerate34B}
-              title={!allConfirmed ? 'All 34A must be confirmed first' : existing34B ? '34B already exists' : 'Generate 34B'}>
-              {generating ? 'Generating...' : 'Generate 34B'}
-            </button>
-          </div>
+          {!systemWide && (
+            <div className="admin-actions">
+              <button className="btn-primary" disabled={!canGenerate34B || generating} onClick={handleGenerate34B}
+                title={!allConfirmed ? 'All 34A must be confirmed first' : existing34B ? '34B already exists' : 'Generate 34B'}>
+                {generating ? 'Generating...' : 'Generate 34B'}
+              </button>
+            </div>
+          )}
         </div>
 
         {error && <div className="form-error" style={{ marginBottom: 16 }}>{error}</div>}
@@ -151,7 +197,7 @@ export default function ConstituencyDashboard({ profile }) {
           <div className="kpi-card kpi-tone-teal"><div className="kpi-top"><span className="kpi-label">Confirmed Stations</span><span className="kpi-dot" /></div><span className="kpi-value">{tally?.stations ?? stats.confirmed}</span></div>
           <div className="kpi-card kpi-tone-green"><div className="kpi-top"><span className="kpi-label">Valid Votes</span><span className="kpi-dot" /></div><span className="kpi-value">{fmt(tally?.valid ?? 0)}</span></div>
           <div className="kpi-card kpi-tone-slate"><div className="kpi-top"><span className="kpi-label">Rejected</span><span className="kpi-dot" /></div><span className="kpi-value">{fmt(tally?.rejected ?? 0)}</span></div>
-          <div className="kpi-card kpi-tone-teal"><div className="kpi-top"><span className="kpi-label">Needs Your Review</span><span className="kpi-dot" /></div><span className="kpi-value">{stats.pending}</span></div>
+          <div className="kpi-card kpi-tone-teal"><div className="kpi-top"><span className="kpi-label">Pending Review</span><span className="kpi-dot" /></div><span className="kpi-value">{stats.pending}</span></div>
           <div className="kpi-card kpi-tone-green"><div className="kpi-top"><span className="kpi-label">Confirmed</span><span className="kpi-dot" /></div><span className="kpi-value">{stats.confirmed}</span></div>
           <div className="kpi-card kpi-tone-blue"><div className="kpi-top"><span className="kpi-label">Awaiting Superadmin</span><span className="kpi-dot" /></div><span className="kpi-value">{stats.awaitingSuper}</span></div>
         </section>
@@ -191,7 +237,8 @@ export default function ConstituencyDashboard({ profile }) {
           <div className="officers-toolbar">
             <h2>Form 34A Inbox</h2>
             <span className="muted">
-              {forms34a.length} form{forms34a.length === 1 ? '' : 's'}  <strong style={{ color: '#0f766e' }}>{stats.pending}</strong> need your action
+              {forms34a.length} form{forms34a.length === 1 ? '' : 's'}
+              {!systemWide && <>  <strong style={{ color: '#0f766e' }}>{stats.pending}</strong> need action</>}
             </span>
           </div>
 
@@ -210,7 +257,7 @@ export default function ConstituencyDashboard({ profile }) {
                 </thead>
                 <tbody>
                   {forms34a.map(f => {
-                    const canAct = f.status === 'pending_cro'
+                    const canAct = !systemWide && f.status === 'pending_cro'
                     const isBusy = acting === f.id
                     return (
                       <tr key={f.id}>
@@ -222,7 +269,9 @@ export default function ConstituencyDashboard({ profile }) {
                         <td><span className={'status-pill ' + (f.status === 'confirmed_34a' ? 'status-active' : f.status === 'rejected' ? 'status-inactive' : 'status-pending')}>{STATUS_LABELS[f.status] || f.status}</span></td>
                         <td>{f.submitted_at ? new Date(f.submitted_at).toLocaleDateString() : ''}</td>
                         <td>
-                          {canAct ? (
+                          {systemWide ? (
+                            <span className="muted" style={{ fontSize: '.75rem' }}>View only</span>
+                          ) : canAct ? (
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               <button className="btn-link" style={{ color: '#059669' }} disabled={isBusy} onClick={() => actOnForm(f.id, 'approve')}>{isBusy ? '...' : 'Approve'}</button>
                               <button className="btn-link" style={{ color: '#dc2626' }} disabled={isBusy} onClick={() => { const n = window.prompt('Rejection reason:'); if (n) actOnForm(f.id, 'reject', n) }}>Reject</button>
@@ -246,9 +295,9 @@ export default function ConstituencyDashboard({ profile }) {
           </div>
         )}
 
-        {!canGenerate34B && !existing34B && forms34a.length > 0 && (
+        {!systemWide && !canGenerate34B && !existing34B && forms34a.length > 0 && (
           <div className="form34a-check is-bad" style={{ marginTop: 16 }}>
-            Cannot generate 34B until all {forms34a.length} 34A forms are Confirmed. {stats.confirmed} confirmed, {stats.pending} need your review, {stats.awaitingSuper} awaiting superadmin.
+            Cannot generate 34B until all {forms34a.length} 34A forms are Confirmed. {stats.confirmed} confirmed, {stats.pending} need review, {stats.awaitingSuper} awaiting superadmin.
           </div>
         )}
       </main>
