@@ -84,6 +84,9 @@ export default function App() {
 
         {/* Role-aware officer home */}
         <Route path="/officer" element={<Protected><OfficerDashboard /></Protected>} />
+        <Route path="/po" element={<Protected><OfficerDashboard /></Protected>} />
+        <Route path="/cro" element={<Protected><OfficerDashboard /></Protected>} />
+        <Route path="/nro" element={<Protected><OfficerDashboard /></Protected>} />
 
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
