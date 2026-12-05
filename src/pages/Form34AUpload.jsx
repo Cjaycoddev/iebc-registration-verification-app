@@ -3,31 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
 
-// Inline mock  replace with /api/forms/extract when vercel dev works
-const MOCK_34A = {
-  location: {
-    county: 'Nairobi',
-    constituency: 'Westlands',
-    ward: 'Kangemi',
-    polling_station: 'Kangemi Primary School',
-    stream: '1',
-  },
-  totals: {
-    registered_voters: 850,
-    total_votes_cast: 623,
-    valid_votes: 610,
-    rejected_votes: 13,
-  },
-  candidates: [
-    { name: 'Candidate A', party: 'Party A', votes: 312 },
-    { name: 'Candidate B', party: 'Party B', votes: 198 },
-    { name: 'Candidate C', party: 'Party C', votes: 78 },
-    { name: 'Candidate D', party: 'Party D', votes: 22 },
-  ],
-  confidence: 0.92,
-}
-
-const TRANSMIT_MS = 5000 // length of the post-submit animation (ms)
+const TRANSMIT_MS = 5000
 
 export default function Form34AUpload() {
   const navigate = useNavigate()
@@ -51,29 +27,39 @@ export default function Form34AUpload() {
   }
 
   async function handleTransmit(dataUrl) {
-    setStep('extracting')
+    setStep('extracting'); setError('')
 
     try {
       const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Not signed in  please log in again')
+
       const base64 = dataUrl.split(',')[1]
-      let result = MOCK_34A
+      const mimeMatch = dataUrl.match(/^data:([^;]+);/)
+      const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg'
 
-      try {
-        const res = await fetch('/api/forms/extract', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + (session?.access_token || ''),
-          },
-          body: JSON.stringify({ image_base64: base64, mime_type: 'image/jpeg' }),
-        })
-        if (res.ok) result = await res.json()
-      } catch { /* fall back to mock */ }
+      const res = await fetch('/api/forms/extract', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + session.access_token,
+        },
+        body: JSON.stringify({ image_base64: base64, mime_type: mimeType }),
+      })
 
-      setExtracted(result)
+      let payload = null
+      try { payload = await res.json() } catch { /* non-json body */ }
+
+      if (!res.ok) {
+        throw new Error(payload?.error || ('Extraction failed (HTTP ' + res.status + ')'))
+      }
+      if (!payload || !payload.location || !payload.totals || !Array.isArray(payload.candidates)) {
+        throw new Error('Extraction service returned unexpected format')
+      }
+
+      setExtracted(payload)
       setStep('review')
     } catch (err) {
-      setError(err.message)
+      setError(err?.message || 'Extraction failed')
       setStep('upload')
     }
   }
@@ -105,7 +91,6 @@ export default function Form34AUpload() {
   const validMatches = extracted && candidateSum === extracted.totals?.valid_votes
   const votesMatch = extracted && (extracted.totals?.valid_votes + extracted.totals?.rejected_votes) === extracted.totals?.total_votes_cast
 
-  // Plays after the form is saved. Phase keys are internal; the labels are in the JSX.
   function playTransmit() {
     setStep('transmitting')
     setTransmitPhase('encrypting')
@@ -126,7 +111,7 @@ export default function Form34AUpload() {
         votesData[(c.name || 'Unknown') + '|' + (c.party || '')] = c.votes
       })
 
-      const { error: insertErr } = await supabase
+      const { data: inserted, error: insertErr } = await supabase
         .from('election_forms')
         .insert({
           form_type: '34A',
@@ -137,19 +122,13 @@ export default function Form34AUpload() {
           polling_station: extracted.location.polling_station,
           stream: extracted.location.stream || '1',
           votes_data: votesData,
-          data: {
-            candidates: extracted.candidates.map(c => ({ name: c.name, party: c.party, votes: c.votes })),
-            total_valid_votes: extracted.totals.valid_votes,
-            rejected_ballots: extracted.totals.rejected_votes,
-            total_votes_cast: extracted.totals.total_votes_cast,
-            registered_voters: extracted.totals.registered_voters,
-          },
           total_valid_votes: extracted.totals.valid_votes,
           total_rejected_votes: extracted.totals.rejected_votes,
           total_registered_voters: extracted.totals.registered_voters,
           status: 'pending_superadmin_34a',
           submitted_by: user?.id,
-          gemini_raw: { ...extracted, image_base64_preview: imagePreview?.slice(0, 100) + '...' },
+          submitted_at: new Date().toISOString(),
+          gemini_raw: extracted,
         })
         .select('id')
         .single()
@@ -158,12 +137,11 @@ export default function Form34AUpload() {
 
       setSaving(false)
       await playTransmit()
-
       setStep('submitted')
     } catch (err) {
       setError(err.message)
+      setSaving(false)
     }
-    setSaving(false)
   }
 
   if (step === 'upload') {
@@ -216,7 +194,7 @@ export default function Form34AUpload() {
         <main className="admin-main extract-loading">
           <span className="extract-spinner" aria-hidden="true" />
           <h2>Reading form...</h2>
-          <p className="muted">Extracting the results from your image.</p>
+          <p className="muted">Extracting the results from your image with Gemini AI.</p>
         </main>
       </div>
     )
@@ -263,10 +241,10 @@ export default function Form34AUpload() {
               <path d="M14 27 L23 36 L39 18" fill="none" stroke="#059669" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             <h2>Form 34A Submitted</h2>
-            <p className="muted">Transmitted to constituency returning officer for verification.</p>
+            <p className="muted">Transmitted to superadmin for verification and edit if needed.</p>
             <div className="upload-actions" style={{ justifyContent: 'center', marginTop: 24 }}>
               <button className="btn-ghost" onClick={() => { setStep('upload'); setExtracted(null); setImagePreview(null) }}>Upload another</button>
-              <button className="btn-primary" onClick={() => navigate('/po')}>Back to dashboard</button>
+              <button className="btn-primary" onClick={() => navigate('/admin/forms')}>View all forms</button>
             </div>
           </div>
         </main>
@@ -274,7 +252,6 @@ export default function Form34AUpload() {
     )
   }
 
-  // review step
   return (
     <div className="admin">
       <header className="admin-header">
@@ -288,6 +265,7 @@ export default function Form34AUpload() {
             <p className="muted">
               Verify each field matches the physical form.
               {extracted.confidence && <span> AI confidence: {(extracted.confidence * 100).toFixed(0)}%</span>}
+              {extracted._mock && <span style={{ color: '#dc2626', marginLeft: 8 }}>(MOCK  check env vars)</span>}
             </p>
           </div>
         </div>

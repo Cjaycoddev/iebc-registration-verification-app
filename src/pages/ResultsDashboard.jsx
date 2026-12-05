@@ -79,7 +79,7 @@ export default function ResultsDashboard({ canReview = false, asHome = false }) 
       <header className="admin-header">
         <Logo size={36} showText />
         <div style={{ display: 'flex', gap: 8 }}>
-          {canReview && <button className="btn-primary" onClick={() => navigate('/admin/approvals')}>Review forms</button>}
+          <button className="btn-primary" onClick={() => navigate('/admin/forms')}>All forms</button>
           <button className="btn-ghost" onClick={load}>Refresh</button>
           {asHome
             ? <button className="btn-ghost" onClick={async () => { await supabase.auth.signOut(); navigate('/login', { replace: true }) }}>Sign out</button>

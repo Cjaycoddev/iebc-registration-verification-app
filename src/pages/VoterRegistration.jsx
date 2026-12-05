@@ -6,6 +6,7 @@ import { features } from '../lib/features'
 import { loadFaceModels, computeFaceDescriptor } from '../lib/faceMatch'
 import Logo from '../components/Logo'
 import FaceCapture from '../components/FaceCapture'
+import SearchableSelect from '../components/SearchableSelect'
 
 const STEPS = ['Personal', 'Location', 'Biometric']
 
@@ -288,28 +289,51 @@ export default function VoterRegistration() {
               <p className="muted">Step 2 of 3</p>
               <div className="register-form">
                 <label>County *
-                  <select value={form.county} onChange={e => setCounty(e.target.value)}>
-                    <option value="">Select county</option>
-                    {counties.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <SearchableSelect
+                    value={form.county}
+                    onChange={setCounty}
+                    options={counties}
+                    placeholder="Select county"
+                    searchPlaceholder="Type to search county..."
+                  />
                 </label>
                 <label>Constituency *
-                  <select value={form.constituency} onChange={e => setConstituency(e.target.value)} disabled={!form.county}>
-                    <option value="">{form.county ? 'Select constituency' : 'Select a county first'}</option>
-                    {constituencies.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <SearchableSelect
+                    value={form.constituency}
+                    onChange={setConstituency}
+                    options={constituencies}
+                    disabled={!form.county}
+                    placeholder={form.county ? 'Select constituency' : 'Select a county first'}
+                    searchPlaceholder="Type to search constituency..."
+                  />
                 </label>
                 <label>Ward (CAW) *
-                  <select value={form.ward} onChange={e => setWard(e.target.value)} disabled={!form.constituency}>
-                    <option value="">{form.constituency ? 'Select ward' : 'Select a constituency first'}</option>
-                    {wards.map(w => <option key={w} value={w}>{w}</option>)}
-                  </select>
+                  <SearchableSelect
+                    value={form.ward}
+                    onChange={setWard}
+                    options={wards}
+                    disabled={!form.constituency}
+                    placeholder={form.constituency ? 'Select ward' : 'Select a constituency first'}
+                    searchPlaceholder="Type to search ward..."
+                  />
                 </label>
                 <label>Polling Station *
-                  <select value={form.polling_station} onChange={e => update('polling_station', e.target.value)} disabled={!form.ward}>
-                    <option value="">{form.ward ? 'Select polling station' : 'Select a ward first'}</option>
-                    {stations.map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
+                  <SearchableSelect
+                    value={form.polling_station}
+                    onChange={v => update('polling_station', v)}
+                    options={stations}
+                    disabled={!form.ward}
+                    allowCustom={stations.length === 0}
+                    placeholder={
+                      !form.ward ? 'Select a ward first'
+                      : stations.length === 0 ? 'Enter polling station name'
+                      : 'Select polling station'
+                    }
+                    searchPlaceholder="Type to search polling station..."
+                  />
+                  {form.ward && stations.length === 0 && (
+                    <span className="field-hint">No predefined stations for this ward  type the station name</span>
+                  )}
                 </label>
               </div>
             </>

@@ -2142,3 +2142,139 @@ html, body {
 .rs-picker { max-width: 360px; }
 .rs-hint { padding: 12px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 20px; color: #475569; }
 .rs-notice { padding: 10px 14px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; border-radius: 10px; margin-bottom: 16px; }
+
+// ===== IEBC: Searchable Select =====
+.ss-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.ss-input {
+  width: 100%;
+  padding: 11px 36px 11px 14px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: .95rem;
+  font-weight: 400;
+  color: #0f172a;
+  background: #fff;
+  font-family: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+  transition: border-color .15s ease, box-shadow .15s ease;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.ss-input::placeholder {
+  text-transform: none;
+  letter-spacing: 0;
+  color: #94a3b8;
+}
+.ss-input:focus {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 4px rgba(15,118,110,.12);
+  cursor: text;
+}
+.ss-input[readonly] {
+  cursor: pointer;
+  background: #fff;
+}
+.ss-input:disabled {
+  background: #f8fafc;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+.ss-input-plain {
+  padding-right: 14px;
+  cursor: text;
+}
+.ss-clear {
+  position: absolute;
+  top: 50%;
+  right: 32px;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.ss-clear:hover { background: #f1f5f9; color: #475569; }
+.ss-chevron {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+.ss-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 100;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -8px rgba(15,23,42,.16), 0 4px 12px rgba(15,23,42,.06);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.ss-dropdown::-webkit-scrollbar { width: 8px; }
+.ss-dropdown::-webkit-scrollbar-thumb {
+  background: #cbd5e1; border-radius: 999px;
+}
+.ss-dropdown::-webkit-scrollbar-track { background: transparent; }
+.ss-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  font-size: .9rem;
+  color: #0f172a;
+  font-family: inherit;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  transition: background .12s ease, color .12s ease;
+}
+.ss-item.is-highlighted {
+  background: #f0fdfa;
+  color: #0f766e;
+}
+.ss-item.is-selected {
+  font-weight: 600;
+  color: #0f766e;
+}
+.ss-item.is-selected.is-highlighted {
+  background: #ccfbf1;
+}
+.ss-item-custom {
+  color: #0f766e;
+  font-weight: 600;
+  font-style: italic;
+}
+.ss-empty {
+  padding: 12px;
+  font-size: .85rem;
+  color: #94a3b8;
+  text-align: center;
+}
+
+// form-card clips dropdowns if overflow hidden  override
+.register-page .form-card { overflow: visible !important; }
+.register-page .form-card::before { border-radius: 16px 16px 0 0; }

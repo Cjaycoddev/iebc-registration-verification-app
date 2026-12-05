@@ -143,6 +143,7 @@ export default function AdminDashboard() {
             <button className="btn-ghost" onClick={() => load(true)} disabled={loading}>Refresh</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/voters')}>All Voters</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/upload-voters')}>Upload CSV</button>
+            <button className="btn-ghost" onClick={() => navigate('/admin/forms')}>Forms</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/forms/upload')}>Upload 34A</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/results')}>Results</button>
             <button className="btn-ghost" onClick={() => navigate('/admin/verify')}>Verify Voter</button>
