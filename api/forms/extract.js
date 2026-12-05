@@ -2,11 +2,13 @@
 // Body: { image_base64: string, mime_type?: string }
 // Returns a structured Form 34A payload.
 
-const SUPABASE_URL   = process.env.SUPABASE_URL
-const SUPABASE_ANON  = process.env.SUPABASE_ANON_KEY
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY
-const GEMINI_MOCK    = String(process.env.GEMINI_MOCK || '').toLowerCase() === 'true'
+// Server env vars (Vercel passes both prefixed and non-prefixed to functions)
+const SUPABASE_URL   = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''
+const SUPABASE_ANON  = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || ''
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || ''
 const GEMINI_MODEL   = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+const GEMINI_MOCK_RAW = process.env.GEMINI_MOCK
+const GEMINI_MOCK    = GEMINI_MOCK_RAW !== 'false' && String(GEMINI_MOCK_RAW || '').toLowerCase() === 'true'
 const MAX_BASE64_MB  = 15
 
 function mock34A() {
@@ -149,10 +151,13 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       mock: GEMINI_MOCK,
+      mock_raw_value: GEMINI_MOCK_RAW ?? '(unset)',
       model: GEMINI_MODEL,
       has_key: !!GEMINI_API_KEY,
       has_supabase_url: !!SUPABASE_URL,
       has_supabase_anon: !!SUPABASE_ANON,
+      supabase_url_source: process.env.SUPABASE_URL ? 'SUPABASE_URL' : (process.env.VITE_SUPABASE_URL ? 'VITE_SUPABASE_URL' : 'MISSING'),
+      supabase_anon_source: process.env.SUPABASE_ANON_KEY ? 'SUPABASE_ANON_KEY' : (process.env.VITE_SUPABASE_ANON_KEY ? 'VITE_SUPABASE_ANON_KEY' : 'MISSING'),
     })
   }
 
