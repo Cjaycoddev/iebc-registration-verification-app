@@ -194,7 +194,7 @@ export default function Form34AUpload() {
         <main className="admin-main extract-loading">
           <span className="extract-spinner" aria-hidden="true" />
           <h2>Reading form...</h2>
-          <p className="muted">Extracting the results from your image with Gemini AI.</p>
+          <p className="muted">Extracting the results from your image.</p>
         </main>
       </div>
     )
